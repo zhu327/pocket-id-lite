@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.dev.vars
+.wrangler/
+*.log
+.DS_Store
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Test/build output
+coverage/
+*.tsbuildinfo

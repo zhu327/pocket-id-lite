@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (locked)
+        run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Tests (workerd + SQLite Durable Object)
+        run: npm test
+
+      - name: Build (wrangler dry-run)
+        run: npm run build
+
+      - name: Dependency audit (runtime only)
+        run: npm audit --omit=dev
+
+      - name: Bundle size gate (gzip ≤ 500 KiB)
+        run: |
+          SIZE=$(gzip -c dist/index.js | wc -c)
+          LIMIT=$((500 * 1024))
+          echo "gzipped bundle: ${SIZE} bytes (limit ${LIMIT})"
+          test "$SIZE" -le "$LIMIT"
+
+  deploy:
+    # Production deploy is gated behind CI, staging smoke tests and a manual
+    # approval. Fill in the environment + secrets before first use.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Post-deploy readiness gate placeholder
+        run: |
+          echo "TODO: replace this job with your real deployment flow:"
+          echo "  1. npx wrangler secret put BOOTSTRAP_SECRET (if not yet set)"
+          echo "  2. npx wrangler deploy"
+          echo "  3. curl -fsS \$ISSUER/readyz"
+          echo "  4. OIDC smoke test (authorize -> token -> userinfo)"
+          echo "See docs/operations.md for the full runbook."
