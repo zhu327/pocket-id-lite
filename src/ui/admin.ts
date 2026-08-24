@@ -54,7 +54,7 @@ export function renderAdminPage(options: { appName: string; user: AdminUserSumma
               <div class="field"><label for="u-first">First name</label><input id="u-first" maxlength="50" /></div>
               <div class="field"><label for="u-last">Last name</label><input id="u-last" maxlength="50" /></div>
             </div>
-            <div class="field"><label><input type="checkbox" id="u-admin" /> Administrator privileges</label></div>
+            <div class="field"><label class="checkbox"><input type="checkbox" id="u-admin" /> Administrator privileges</label></div>
             <div class="actions"><button type="submit" class="btn">Create user</button></div>
           </form>
         </div>
