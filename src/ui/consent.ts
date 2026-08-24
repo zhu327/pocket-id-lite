@@ -105,6 +105,7 @@ ${sharedUiJs()}
 
   async function decide(decision) {
     if (busy) return;
+    statusText.classList.remove('status-error', 'status-success');
     setBusy(true);
     try {
       var res = await postJson('/oauth/authorize' + (authorizeQuery ? '?' + authorizeQuery : ''), { decision: decision });
@@ -114,6 +115,7 @@ ${sharedUiJs()}
         figures.classList.add('state-done');
         clientBox.classList.add('state-success');
         clientBox.innerHTML = CHECK_HTML;
+        statusText.classList.add('status-success');
         swapText(statusText, 'Redirecting…');
         setTimeout(function () { window.location.assign(res.redirect); }, 800);
       } else {
@@ -124,6 +126,7 @@ ${sharedUiJs()}
       figures.classList.add('state-done');
       clientBox.classList.add('state-error');
       clientBox.innerHTML = CROSS_HTML;
+      statusText.classList.add('status-error');
       swapText(statusText, friendlyWebauthnError(e) + '. Please try to sign in again.');
       setBusy(false);
       approveBtn.textContent = 'Try again';

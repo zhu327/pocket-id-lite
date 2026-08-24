@@ -7,6 +7,8 @@ import { assertValidPkce, isValidCodeChallenge } from '../oidc/pkce';
 import { bytesToBase64Url } from '../lib/base64url';
 import { sha256Bytes } from '../lib/hash';
 import { renderConsentPage } from '../ui/consent';
+import { renderLogoutPage } from '../ui/logout';
+import { escapeHtml } from '../ui/render';
 import { assertSameOrigin, newCspNonce, pageHeaders, parseJsonBody } from './helpers';
 import type { AuthApp, AuthVariables } from './index';
 
@@ -75,7 +77,31 @@ function oidcError(c: Ctx, redirectUri: string | undefined, state: unknown, erro
   if (redirectUri) {
     return c.redirect(authorizationErrorRedirect(redirectUri, state, error, description));
   }
-  return c.html(`<!doctype html><title>OIDC error</title><h1>${error}</h1><p>${description}</p>`, 400);
+  // No trustworthy redirect_uri yet: render a minimal error page. Values are
+  // escaped (defence in depth) and served under the strict page CSP.
+  const nonce = newCspNonce();
+  return c.html(
+    `<!doctype html><title>OIDC error</title><h1>${escapeHtml(error)}</h1><p>${escapeHtml(description)}</p>`,
+    400,
+    pageHeaders(nonce),
+  );
+}
+
+/**
+ * RP-Initiated Logout §3: when the RP included `state` in the logout
+ * request, it must be echoed back on the redirect to its registered
+ * post_logout_redirect_uri. The URI comes from client config, so parsing
+ * failures fall back to the raw (still registered) value.
+ */
+function logoutRedirectUrl(redirectUri: string, state: unknown): string {
+  if (typeof state !== 'string' || !state) return redirectUri;
+  try {
+    const url = new URL(redirectUri);
+    url.searchParams.set('state', state);
+    return url.toString();
+  } catch {
+    return redirectUri;
+  }
 }
 
 function authorizationErrorRedirect(redirectUri: string, state: unknown, error: string, description: string): string {
@@ -273,7 +299,15 @@ export function mountOidcRoutes(app: AuthApp): void {
       // Access); they are already authenticated with client_secret at the
       // token endpoint. If a client sends PKCE we still enforce S256.
       const codeChallenge = params['code_challenge'];
-      const codeChallengeMethod = params['code_challenge_method'] ?? 'S256';
+      const codeChallengeMethod = params['code_challenge_method'];
+      // RFC 7636 §4.3 defaults a missing method to "plain", which we reject;
+      // instead we require the method to be sent explicitly (per OAuth 2.1).
+      if (codeChallenge !== undefined && codeChallengeMethod === undefined) {
+        return {
+          ok: false,
+          response: oidcError(c, redirectUri, state, 'invalid_request', 'code_challenge_method=S256 is required'),
+        };
+      }
       if (codeChallenge !== undefined && !isValidCodeChallenge(codeChallenge, codeChallengeMethod)) {
         return {
           ok: false,
@@ -325,7 +359,7 @@ export function mountOidcRoutes(app: AuthApp): void {
         state: typeof state === 'string' ? state : undefined,
         scope,
         codeChallenge: codeChallenge ?? null,
-        codeChallengeMethod: codeChallenge ? codeChallengeMethod : null,
+        codeChallengeMethod: codeChallenge ? (codeChallengeMethod as string) : null,
         nonce: typeof params['nonce'] === 'string' ? params['nonce'] : null,
         wantsLogin,
         wantsNone,
@@ -490,15 +524,17 @@ export function mountOidcRoutes(app: AuthApp): void {
 
   const tokenHandler = async (c: Ctx) => {
     const authDO = c.get('do');
-    // Abuse padding: an overall cap plus a tighter cap that only fills up on
-    // failed attempts. (Hard security boundaries are code/token single use.)
-    if (!authDO.allowRate('token_all', 120) || !authDO.checkRate('token_fail', 30)) {
+    // Abuse padding, keyed by client IP so one source cannot exhaust the
+    // global bucket for everyone. (Hard security boundaries are code/token
+    // single use.) IP comes from Cloudflare's edge and is not client-forgeable.
+    const ipKey = c.get('ip') ?? 'global';
+    if (!authDO.allowRate(`token_all:${ipKey}`, 120) || !authDO.checkRate(`token_fail:${ipKey}`, 30)) {
       return tokenEndpointResponse({ error: 'slow_down', error_description: 'Too many token requests' }, 429, {
         'Retry-After': '60',
       });
     }
     const fail = (error: string, description: string, status = 400): Response => {
-      authDO.recordRate('token_fail');
+      authDO.recordRate(`token_fail:${ipKey}`);
       return tokenEndpointResponse({ error, error_description: description }, status);
     };
 
@@ -700,21 +736,59 @@ export function mountOidcRoutes(app: AuthApp): void {
 
   const logoutHandler = async (c: Ctx) => {
     const authDO = c.get('do');
+    const redirectUri = c.req.query('post_logout_redirect_uri');
+    const idTokenHint = c.req.query('id_token_hint');
+
+    // A signature-verified id_token_hint vouches for the request (the RP
+    // holds a valid token for this user), so RP-initiated logout may proceed
+    // immediately and honor the registered post_logout_redirect_uri.
+    if (typeof redirectUri === 'string' && typeof idTokenHint === 'string') {
+      const client = await verifyIdTokenHint(c, idTokenHint);
+      if (client && client.logoutUris.includes(redirectUri)) {
+        const sessionId = parseSessionCookie(c.req.raw);
+        await authDO.deleteSession(sessionId);
+        c.header('Set-Cookie', clearSessionCookie(c.req.url));
+        return c.redirect(logoutRedirectUrl(redirectUri, c.req.query('state')));
+      }
+    }
+
+    // No valid hint: render a confirmation page so a cross-site GET link cannot
+    // silently end the session (logout CSRF). Destruction only happens via the
+    // same-origin POST below.
+    const nonce = newCspNonce();
+    return c.html(
+      renderLogoutPage({
+        appName: authDO.appName(),
+        logoutQuery: new URL(c.req.url).search.replace(/^\?/, ''),
+        nonce,
+      }),
+      200,
+      pageHeaders(nonce),
+    );
+  };
+
+  const logoutConfirmHandler = async (c: Ctx) => {
+    assertSameOrigin(c);
+    const authDO = c.get('do');
+    const body = await parseJsonBody<{ confirm?: unknown }>(c);
+    if (body.confirm !== true) {
+      throw new ApiError(400, 'invalid_request', 'confirm must be true');
+    }
     const sessionId = parseSessionCookie(c.req.raw);
     await authDO.deleteSession(sessionId);
     c.header('Set-Cookie', clearSessionCookie(c.req.url));
 
-    // post_logout_redirect_uri is only honored together with a valid
-    // id_token_hint and must exactly match a URI registered on that client.
+    // Re-verify the hint on the confirm POST too, so a crafted link cannot
+    // redirect a logging-out user to an attacker URI.
     const redirectUri = c.req.query('post_logout_redirect_uri');
     const idTokenHint = c.req.query('id_token_hint');
     if (typeof redirectUri === 'string' && typeof idTokenHint === 'string') {
       const client = await verifyIdTokenHint(c, idTokenHint);
       if (client && client.logoutUris.includes(redirectUri)) {
-        return c.redirect(redirectUri);
+        return c.json({ redirect: logoutRedirectUrl(redirectUri, c.req.query('state')) });
       }
     }
-    return c.redirect('/');
+    return c.json({ redirect: '/' });
   };
 
   app.get('/oauth/authorize', authorizeHandler);
@@ -731,4 +805,6 @@ export function mountOidcRoutes(app: AuthApp): void {
   app.post('/revoke', revokeHandler);
   app.get('/oauth/logout', logoutHandler);
   app.get('/logout', logoutHandler);
+  app.post('/oauth/logout', logoutConfirmHandler);
+  app.post('/logout', logoutConfirmHandler);
 }

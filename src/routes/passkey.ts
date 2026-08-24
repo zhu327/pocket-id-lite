@@ -30,7 +30,7 @@ export function mountPasskeyRoutes(app: AuthApp): void {
     // The UI always POSTs a JSON body; consume it so the request stream is drained.
     await c.req.text().catch(() => null);
     const authDO = c.get('do');
-    if (!authDO.allowLoginChallengeStart()) {
+    if (!authDO.allowLoginChallengeStart(c.get('ip'))) {
       throw new ApiError(429, 'rate_limited', 'Too many login challenges, please try again later');
     }
     const rp = { rpName: authDO.appName(), rpID: authDO.rpID(c.req.raw), origin: authDO.expectedOrigin(c.req.raw) };

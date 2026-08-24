@@ -3,6 +3,7 @@ import { pkceChallengeFromVerifier, timingSafeEqualBase64Url } from '../lib/hash
 export class PkceError extends Error {}
 
 const VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
+const CHALLENGE_PATTERN = VERIFIER_PATTERN;
 
 /**
  * RFC 7636 S256 verification. Only the S256 method is accepted; `plain` is
@@ -18,9 +19,9 @@ export async function verifyPkceS256(codeVerifier: unknown, codeChallenge: strin
 export function isValidCodeChallenge(challenge: unknown, method: unknown): challenge is string {
   return (
     typeof challenge === 'string' &&
-    challenge.length >= 43 &&
-    challenge.length <= 128 &&
-    method === 'S256'
+    typeof method === 'string' &&
+    method === 'S256' &&
+    CHALLENGE_PATTERN.test(challenge)
   );
 }
 

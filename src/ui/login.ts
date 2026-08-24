@@ -32,7 +32,7 @@ export function renderLoginPage(options: LoginPageOptions): string {
       <div class="indicator${hasError ? ' state-error' : ''}" id="indicator">${hasError ? CROSS_SVG : logoSvg(40)}</div>
     </div>
     <h1>Sign in to ${escapeHtml(options.appName)}</h1>
-    <p class="muted" id="status-text">${escapeHtml(statusText)}</p>
+    <p class="muted${hasError ? ' status-error' : ''}" id="status-text">${escapeHtml(statusText)}</p>
     <div class="btn-row">
       <button type="button" class="btn btn-block" id="authenticate-btn" autofocus>${escapeHtml(buttonLabel)}</button>
     </div>
@@ -53,6 +53,7 @@ ${sharedUiJs()}
   function showError(message) {
     hadError = true;
     setIndicator(indicator, 'error');
+    statusText.classList.add('status-error');
     swapText(statusText, message + '. Please try to sign in again.');
     button.textContent = 'Try again';
   }
@@ -63,6 +64,7 @@ ${sharedUiJs()}
 
   button.addEventListener('click', async function () {
     setIndicator(indicator, 'idle');
+    statusText.classList.remove('status-error', 'status-success');
     setLoading(true);
     try {
       var start = await postJson('/passkey/login/start');
@@ -73,6 +75,7 @@ ${sharedUiJs()}
         response: authenticationResponseToJson(credential)
       });
       setIndicator(indicator, 'success');
+      statusText.classList.add('status-success');
       swapText(statusText, 'Welcome back, ' + (finished.user.display_name || finished.user.username) + '!');
       button.disabled = true;
       // Same as upstream: show the success checkmark briefly, then redirect.

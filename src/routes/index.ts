@@ -2,17 +2,20 @@ import { Hono } from 'hono';
 import type { AuthDO } from '../do/auth-do';
 import { ApiError } from '../types';
 import { randomToken } from '../lib/base64url';
-import { BASELINE_SECURITY_HEADERS } from './helpers';
+import { BASELINE_SECURITY_HEADERS, clientIp } from './helpers';
 import { mountAuthRoutes } from './auth';
 import { mountDiscoveryRoutes } from './discovery';
 import { mountOidcRoutes } from './oidc';
 import { mountPasskeyRoutes } from './passkey';
 import { mountAdminRoutes } from './admin';
+import { mountAccountRoutes } from './account';
 
 export type AuthVariables = {
   Variables: {
     do: AuthDO;
     requestId: string;
+    /** Best-effort client IP (CF-Connecting-IP), used for per-IP rate buckets. */
+    ip: string | null;
   };
 };
 
@@ -29,6 +32,7 @@ export function buildAuthApp(authDO: AuthDO): AuthApp {
   app.use('*', async (c, next) => {
     c.set('do', authDO);
     c.set('requestId', randomToken(8));
+    c.set('ip', clientIp(c));
     await next();
     // Baseline hardening headers on every response (HTML pages additionally
     // get CSP/no-store via `pageHeaders` at the route level).
@@ -56,7 +60,11 @@ export function buildAuthApp(authDO: AuthDO): AuthApp {
       });
       return new Response(body, {
         status: error.status,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...BASELINE_SECURITY_HEADERS,
+          'X-Request-Id': requestId,
+        },
       });
     }
     logJson('error', 'request_failed', {
@@ -73,11 +81,16 @@ export function buildAuthApp(authDO: AuthDO): AuthApp {
     });
     return new Response(body, {
       status: 500,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...BASELINE_SECURITY_HEADERS,
+        'X-Request-Id': requestId,
+      },
     });
   });
 
   app.notFound((c) => {
+    const requestId = c.get('requestId');
     const isApi =
       c.req.path.startsWith('/admin/api') ||
       c.req.path.startsWith('/passkey/') ||
@@ -88,16 +101,21 @@ export function buildAuthApp(authDO: AuthDO): AuthApp {
     if (isApi) {
       return new Response(JSON.stringify({ error: 'not_found' }), {
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...BASELINE_SECURITY_HEADERS,
+          'X-Request-Id': requestId,
+        },
       });
     }
-    return c.text('Not found', 404);
+    return c.text('Not found', 404, { ...BASELINE_SECURITY_HEADERS, 'X-Request-Id': requestId });
   });
 
   mountDiscoveryRoutes(app);
   mountOidcRoutes(app);
   mountPasskeyRoutes(app);
   mountAdminRoutes(app);
+  mountAccountRoutes(app);
   mountAuthRoutes(app);
 
   return app;

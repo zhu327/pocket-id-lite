@@ -52,6 +52,12 @@ AuthDO("main")
   login, sidebar admin): users, OIDC clients, passkeys, deployment settings;
   destructive actions use confirm dialogs, feedback uses toasts, client
   credentials get copy-to-clipboard buttons
+- **Self-service account** — every signed-in user (not just admins) lands on
+  `/settings`: edit own profile and register/revoke own passkeys. Admins keep
+  using `/admin`; non-admins are redirected away from it
+- **RP-initiated logout with CSRF guard** — a bare GET link can no longer
+  silently end a session: without a valid `id_token_hint`, a confirmation
+  page is rendered and the session is only destroyed by a same-origin POST
 - **Pocket ID-style login & consent UX** — the logo doubles as a status
   indicator (animated red cross on error, green checkmark on success),
   errors replace the subtitle, friendly WebAuthn error messages, and a
@@ -74,10 +80,10 @@ AuthDO("main")
 npm install
 cp .dev.vars.example .dev.vars
 # edit .dev.vars: BOOTSTRAP_SECRET=<random secret>
-npm run dev        # wrangler dev on http://localhost:8788
+npm run dev        # wrangler dev on http://localhost:8787
 ```
 
-1. Open `http://localhost:8788/setup`
+1. Open `http://localhost:8787/setup`
 2. Enter your bootstrap secret and create the first account (becomes the first
    admin) — the secret is submitted in the POST body, never in a URL
 3. Register a passkey

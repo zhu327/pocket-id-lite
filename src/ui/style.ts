@@ -39,6 +39,7 @@ export function scopeIcon(name: string): string {
 export function baseCss(): string {
   return `
 :root {
+  color-scheme: light dark;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -106,9 +107,15 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
+::selection { background: color-mix(in oklab, var(--primary) 20%, transparent); }
 a { color: inherit; text-decoration: none; }
 button { cursor: pointer; font: inherit; }
 input, select, textarea { font: inherit; }
+button:focus-visible, a:focus-visible, [role='button']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) - 4px);
+}
 .font-gloock { font-family: 'Gloock', Georgia, 'Times New Roman', serif; }
 .logo { color: var(--foreground); display: block; }
 
@@ -119,6 +126,11 @@ input, select, textarea { font: inherit; }
   align-items: center;
   justify-content: center;
   padding: 24px;
+  /* Subtle top glow + dot grid, adapts to light/dark via tokens. */
+  background-image:
+    radial-gradient(ellipse 55% 42% at 50% 0%, color-mix(in oklab, var(--foreground) 5%, transparent), transparent 70%),
+    radial-gradient(circle, color-mix(in oklab, var(--foreground) 6%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
 }
 .auth-card {
   width: 100%;
@@ -126,11 +138,12 @@ input, select, textarea { font: inherit; }
   background: var(--card);
   color: var(--card-foreground);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.09);
   padding: 40px 36px;
   text-align: center;
 }
+.auth-card p.muted { transition: color 0.25s ease; }
 .auth-card h1 { font-family: 'Gloock', Georgia, serif; font-weight: 700; font-size: 30px; margin: 20px 0 8px; letter-spacing: -0.01em; }
 .auth-card p.muted { color: var(--muted-foreground); margin: 0 0 24px; }
 .auth-card.wide { max-width: 520px; }
@@ -226,10 +239,13 @@ input, select, textarea { font: inherit; }
   font-size: 14px;
   height: 40px;
   padding: 0 20px;
-  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   white-space: nowrap;
 }
-.btn:hover { opacity: 0.9; }
+.btn:hover { opacity: 0.9; box-shadow: 0 2px 4px rgb(0 0 0 / 0.14); }
+.btn-secondary, .btn-outline { box-shadow: none; }
+.btn-secondary:hover, .btn-outline:hover { box-shadow: none; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: var(--secondary); color: var(--secondary-foreground); border-color: var(--border); }
@@ -258,6 +274,15 @@ input, select, textarea { font: inherit; }
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
 }
+/* Custom chevron so native selects match the rest of the design system. */
+.field select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238e9199' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
 .field label.checkbox {
   display: flex;
   align-items: center;
@@ -281,9 +306,16 @@ input, select, textarea { font: inherit; }
   font-size: 13px;
   margin-bottom: 16px;
 }
-.alert-error { background: color-mix(in oklab, var(--destructive) 12%, transparent); color: var(--destructive); border: 1px solid color-mix(in oklab, var(--destructive) 30%, transparent); }
-.alert-success { background: color-mix(in oklab, oklch(0.7 0.17 150) 12%, transparent); color: oklch(0.45 0.14 150); border: 1px solid color-mix(in oklab, oklch(0.7 0.17 150) 30%, transparent); }
-.alert-info { background: color-mix(in oklab, oklch(0.55 0.2 250) 10%, transparent); color: oklch(0.5 0.16 250); border: 1px solid color-mix(in oklab, oklch(0.55 0.2 250) 25%, transparent); }
+.alert-error { background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive); border: 1px solid color-mix(in oklab, var(--destructive) 30%, transparent); border-left: 3px solid var(--destructive); }
+.alert-success { background: color-mix(in oklab, oklch(0.7 0.17 150) 10%, transparent); color: oklch(0.45 0.14 150); border: 1px solid color-mix(in oklab, oklch(0.7 0.17 150) 30%, transparent); border-left: 3px solid oklch(0.55 0.14 150); }
+.alert-info { background: color-mix(in oklab, oklch(0.55 0.2 250) 8%, transparent); color: oklch(0.5 0.16 250); border: 1px solid color-mix(in oklab, oklch(0.55 0.2 250) 25%, transparent); border-left: 3px solid oklch(0.55 0.2 250); }
+@media (prefers-color-scheme: dark) {
+  .alert-success, .badge-success, .muted.status-success { color: oklch(0.82 0.13 150); }
+  .alert-info { color: oklch(0.82 0.11 250); }
+  .alert-success { border-left-color: oklch(0.75 0.16 150); }
+  .toast-success { border-left-color: oklch(0.75 0.16 150); }
+  .toast-success .toast-icon { color: oklch(0.75 0.16 150); }
+}
 
 /* Admin layout */
 .admin-shell { min-height: 100dvh; background: color-mix(in oklab, var(--muted) 40%, transparent); }
@@ -346,9 +378,12 @@ table.list { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.list th { text-align: left; font-weight: 500; color: var(--muted-foreground); padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 table.list td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 table.list tr:last-child td { border-bottom: 0; }
+table.list tbody tr { transition: background 0.12s ease; }
 table.list tr:hover td { background: color-mix(in oklab, var(--muted) 55%, transparent); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .muted { color: var(--muted-foreground); }
+.muted.status-error { color: var(--destructive); }
+.muted.status-success { color: oklch(0.55 0.14 150); }
 
 .badge {
   display: inline-flex;
@@ -410,18 +445,20 @@ table.list tr:hover td { background: color-mix(in oklab, var(--muted) 55%, trans
   background: var(--popover);
   color: var(--popover-foreground);
   border: 1px solid var(--border);
+  border-left-width: 3px;
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
   padding: 12px 14px;
   font-size: 13px;
-  animation: toastIn 0.2s ease-out;
+  animation: toastIn 0.22s cubic-bezier(0.21, 1.02, 0.73, 1);
 }
 .toast.toast-out { animation: toastOut 0.2s ease-in forwards; }
-.toast-error { border-color: color-mix(in oklab, var(--destructive) 45%, transparent); }
+.toast-success { border-left-color: oklch(0.6 0.15 150); }
+.toast-error { border-color: color-mix(in oklab, var(--destructive) 45%, transparent); border-left-color: var(--destructive); }
 .toast-icon { flex-shrink: 0; display: inline-flex; margin-top: 1px; }
 .toast-error .toast-icon { color: var(--destructive); }
 .toast-success .toast-icon { color: oklch(0.6 0.15 150); }
-@keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes toastIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(8px); } }
 
 /* Confirm dialog (replaces window.confirm for destructive actions) */
@@ -446,6 +483,10 @@ table.list tr:hover td { background: color-mix(in oklab, var(--muted) 55%, trans
   box-shadow: 0 16px 48px rgb(0 0 0 / 0.22);
   padding: 24px;
 }
+.dialog {
+  animation: dialogIn 0.18s cubic-bezier(0.21, 1.02, 0.73, 1) both;
+}
+@keyframes dialogIn { from { opacity: 0; transform: scale(0.96) translateY(10px); } to { opacity: 1; transform: none; } }
 .dialog h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
 .dialog p { margin: 0; color: var(--muted-foreground); font-size: 13px; }
 .dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
@@ -473,7 +514,10 @@ table.list tr:hover td { background: color-mix(in oklab, var(--muted) 55%, trans
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-.fade-in { animation: fadeIn 0.25s ease-out; }
+.fade-in { animation: cardIn 0.35s cubic-bezier(0.21, 1.02, 0.73, 1) both; }
+@keyframes cardIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.tab-panel:not(.hidden) { animation: fadeIn 0.2s ease-out; }
+.toolbar-end { align-items: flex-end; }
 .fade-swap { animation: fadeIn 0.25s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

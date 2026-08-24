@@ -107,4 +107,12 @@ export function pageHeaders(nonce: string): Record<string, string> {
 export const BASELINE_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+  // HSTS is ignored over http (local dev) and only takes effect on the https
+  // production origin. `includeSubDomains` is safe for a dedicated auth host.
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 };
+
+/** Best-effort client IP from Cloudflare's edge (not forgeable by clients). */
+export function clientIp(c: Context<AuthVariables>): string | null {
+  return c.req.header('CF-Connecting-IP') || null;
+}

@@ -21,7 +21,9 @@ import type { SqlStorage } from '@cloudflare/workers-types';
  * statements are IF NOT EXISTS and the backfills are conditional.
  */
 
-const SCHEMA_VERSION = 4;
+/** The schema version this build expects to be applied. Exported so `/readyz` can
+ * reject a DO whose migrations are not at the expected version. */
+export const SCHEMA_VERSION = 4;
 
 function ensureColumn(sql: SqlStorage, table: string, column: string, ddl: string): void {
   const columns = sql.exec(`PRAGMA table_info(${table})`).toArray() as Array<Record<string, SqlStorageValue>>;
@@ -261,12 +263,12 @@ export function initSchema(sql: SqlStorage, runInTransaction: TransactionRunner)
   }
 }
 
+/** The highest applied migration version, or 0 when no migration has run. */
 export function schemaVersion(sql: SqlStorage): number {
   const rows = sql.exec('SELECT MAX(version) AS v FROM schema_migrations').toArray() as Array<
     Record<string, SqlStorageValue>
   >;
-  const version = rows[0] ? asNumber(rows[0]['v']) : 0;
-  return version || SCHEMA_VERSION;
+  return rows[0] ? asNumber(rows[0]['v']) : 0;
 }
 
 function asNumber(value: SqlStorageValue | undefined): number {

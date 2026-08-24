@@ -68,7 +68,7 @@ export function renderSetupPage(options: SetupPageOptions): string {
       <div class="indicator${hasError ? ' state-error' : ''}" id="indicator">${hasError ? CROSS_SVG : logoSvg(40)}</div>
     </div>
     <h1>Set up ${escapeHtml(options.appName)}</h1>
-    <p class="muted" id="status-text">${escapeHtml(statusText)}</p>
+    <p class="muted${hasError ? ' status-error' : ''}" id="status-text">${escapeHtml(statusText)}</p>
     ${accountForm}
   </main>
 </div>`;
@@ -84,6 +84,7 @@ ${sharedUiJs()}
 
   function showAccountError(message) {
     setIndicator(indicator, 'error');
+    statusText.classList.add('status-error');
     swapText(statusText, message);
     var btn = document.getElementById('create-account-btn');
     btn.disabled = false;
@@ -93,6 +94,7 @@ ${sharedUiJs()}
   document.getElementById('account-form').addEventListener('submit', async function (e) {
     e.preventDefault();
     setIndicator(indicator, 'idle');
+    statusText.classList.remove('status-error', 'status-success');
     var createBtn = document.getElementById('create-account-btn');
     var tokenInput = document.getElementById('bootstrap-token');
     createBtn.disabled = true;
@@ -117,6 +119,7 @@ ${sharedUiJs()}
 
   addPasskeyBtn.addEventListener('click', async function () {
     setIndicator(indicator, 'idle');
+    passkeyStatus.classList.remove('status-error', 'status-success');
     addPasskeyBtn.disabled = true;
     addPasskeyBtn.innerHTML = '<span class="spin"></span> Waiting for passkey…';
     try {
@@ -128,10 +131,12 @@ ${sharedUiJs()}
         response: registrationResponseToJson(credential)
       });
       setIndicator(indicator, 'success');
+      passkeyStatus.classList.add('status-success');
       swapText(passkeyStatus, 'Passkey added. Taking you to the admin area…');
       setTimeout(function () { window.location.assign('/admin'); }, 800);
     } catch (e) {
       setIndicator(indicator, 'error');
+      passkeyStatus.classList.add('status-error');
       swapText(passkeyStatus, friendlyWebauthnError(e));
       addPasskeyBtn.disabled = false;
       addPasskeyBtn.textContent = 'Try again';

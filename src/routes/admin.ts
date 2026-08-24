@@ -1,19 +1,19 @@
 import { clearSessionCookie, parseSessionCookie } from '../auth/session';
-import { ApiError } from '../types';
+import { ApiError, type UserRecord } from '../types';
 import { renderAdminPage, type AdminUserSummary } from '../ui/admin';
 import { assertSameOrigin, currentUser, newCspNonce, pageHeaders, parseJsonBody, requireAdmin, requireUser } from './helpers';
 import type { AuthApp } from './index';
 import { publicUser, startRegistration } from './passkey';
 
-function adminSummary(user: ReturnType<typeof publicUser> & { passkey_count?: number }): AdminUserSummary {
+function adminSummary(user: UserRecord): AdminUserSummary {
   return {
     id: user.id,
     username: user.username,
     email: user.email,
-    display_name: user.display_name,
-    is_admin: user.is_admin,
+    display_name: user.displayName,
+    is_admin: user.isAdmin,
     disabled: user.disabled,
-    created_at: 0,
+    created_at: user.createdAt,
   };
 }
 
@@ -26,10 +26,10 @@ export function mountAdminRoutes(app: AuthApp): void {
       login.searchParams.set('redirect', c.req.url);
       return c.redirect(login.toString());
     }
-    if (!user.isAdmin) throw new ApiError(403, 'forbidden', 'Administrator privileges required');
+    if (!user.isAdmin) return c.redirect('/settings');
     const nonce = newCspNonce();
     return c.html(
-      renderAdminPage({ appName: c.get('do').appName(), user: adminSummary(publicUser(user)), nonce }),
+      renderAdminPage({ appName: c.get('do').appName(), user: adminSummary(user), nonce }),
       200,
       pageHeaders(nonce),
     );

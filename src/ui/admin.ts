@@ -106,7 +106,7 @@ export function renderAdminPage(options: { appName: string; user: AdminUserSumma
         <p class="page-desc">Inspect and revoke passkeys across all users.</p>
 
         <div class="card">
-          <div class="toolbar">
+          <div class="toolbar toolbar-end">
             <div class="field" style="margin:0"><label for="pk-user">User</label><select id="pk-user"></select></div>
             <button type="button" class="btn" id="register-passkey-btn">Register passkey</button>
             <div class="spacer"></div>

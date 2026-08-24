@@ -1,5 +1,6 @@
 import { renderLoginPage } from '../ui/login';
 import { renderSetupPage } from '../ui/setup';
+import { renderSettingsPage } from '../ui/settings';
 import { ApiError } from '../types';
 import {
   assertSameOrigin,
@@ -36,7 +37,9 @@ function safeRedirect(redirect: unknown, requestUrl: string, canonicalOrigin: st
 export function mountAuthRoutes(app: AuthApp): void {
   app.get('/', async (c) => {
     const user = await currentUser(c);
-    return c.redirect(user ? '/admin' : '/login');
+    if (!user) return c.redirect('/login');
+    // Admins land in the admin console; everyone else in self-service settings.
+    return c.redirect(user.isAdmin ? '/admin' : '/settings');
   });
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
@@ -59,7 +62,13 @@ export function mountAuthRoutes(app: AuthApp): void {
     // `force=1` renders the login page even for an authenticated session —
     // this is the "use a different account" path from the consent page.
     const force = c.req.query('force') === '1';
-    if (user && !user.disabled && !force) return c.redirect(redirect);
+    if (user && !user.disabled && !force) {
+      // Route the user to the right home: admins to the console, others to
+      // self-service settings, unless an explicit redirect was requested.
+      const home = user.isAdmin ? '/admin' : '/settings';
+      const target = c.req.query('redirect') ? redirect : home;
+      return c.redirect(target);
+    }
     const nonce = newCspNonce();
     return c.html(
       renderLoginPage({
@@ -67,6 +76,32 @@ export function mountAuthRoutes(app: AuthApp): void {
         redirect,
         nonce,
         error: typeof c.req.query('error') === 'string' ? c.req.query('error') : undefined,
+      }),
+      200,
+      pageHeaders(nonce),
+    );
+  });
+
+  // ── Self-service settings ─────────────────────────────────────────────
+  // Landing page for non-admin users: edit own profile, manage own passkeys.
+  app.get('/settings', async (c) => {
+    const authDO = c.get('do');
+    const user = await currentUser(c);
+    if (!user || user.disabled) return c.redirect('/login');
+    const nonce = newCspNonce();
+    return c.html(
+      renderSettingsPage({
+        appName: authDO.appName(),
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          display_name: user.displayName,
+          is_admin: user.isAdmin,
+        },
+        nonce,
       }),
       200,
       pageHeaders(nonce),
@@ -104,7 +139,7 @@ export function mountAuthRoutes(app: AuthApp): void {
     if (!authDO.bootstrapSecretConfigured()) {
       throw new ApiError(500, 'bootstrap_secret_missing', 'BOOTSTRAP_SECRET is not configured');
     }
-    if (!authDO.allowRate('setup_attempt', 10)) {
+    if (!authDO.allowRate(`setup_attempt:${c.get('ip') ?? 'global'}`, 10)) {
       throw new ApiError(429, 'rate_limited', 'Too many setup attempts, please try again later');
     }
 

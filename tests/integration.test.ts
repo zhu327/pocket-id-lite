@@ -482,12 +482,13 @@ describe('Pocket ID Lite OIDC flow', () => {
     expect(code).toBeTruthy();
     const tokens = await json(await exchangeCode(code!, publicClient.client.clientId, 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'));
 
-    // No id_token_hint → post_logout_redirect_uri is ignored.
+    // No id_token_hint → no silent logout; a confirmation page is rendered.
     const noHint = await SELF.fetch(`${ISSUER}/oauth/logout?post_logout_redirect_uri=${encodeURIComponent(LOGOUT_URI)}`, {
       redirect: 'manual',
       headers: cookieHeader(logoutSessionId),
     });
-    expect(new URL(noHint.headers.get('Location')!, ISSUER).pathname).toBe('/');
+    expect(noHint.status).toBe(200);
+    expect(await noHint.text()).toContain('Log out');
 
     // Valid hint + registered URI → honored.
     const valid = await SELF.fetch(
@@ -497,19 +498,29 @@ describe('Pocket ID Lite OIDC flow', () => {
     expect(valid.status).toBe(302);
     expect(new URL(valid.headers.get('Location')!).toString()).toBe(LOGOUT_URI);
 
-    // Valid hint + unregistered URI → ignored.
+    // RP-Initiated Logout §3: `state` is echoed back on the RP redirect.
+    const withState = await SELF.fetch(
+      `${ISSUER}/oauth/logout?post_logout_redirect_uri=${encodeURIComponent(LOGOUT_URI)}&id_token_hint=${encodeURIComponent(tokens.id_token)}&state=xyz-123`,
+      { redirect: 'manual', headers: cookieHeader(logoutSessionId) },
+    );
+    expect(withState.status).toBe(302);
+    expect(new URL(withState.headers.get('Location')!).toString()).toBe(`${LOGOUT_URI}?state=xyz-123`);
+
+    // Valid hint + unregistered URI → confirmation page, redirect ignored.
     const unregistered = await SELF.fetch(
       `${ISSUER}/oauth/logout?post_logout_redirect_uri=${encodeURIComponent('https://evil.example.com/')}&id_token_hint=${encodeURIComponent(tokens.id_token)}`,
       { redirect: 'manual', headers: cookieHeader(logoutSessionId) },
     );
-    expect(new URL(unregistered.headers.get('Location')!, ISSUER).pathname).toBe('/');
+    expect(unregistered.status).toBe(200);
+    expect(await unregistered.text()).toContain('Log out');
 
-    // Malformed hint → ignored.
+    // Malformed hint → confirmation page, redirect ignored.
     const forged = await SELF.fetch(
       `${ISSUER}/oauth/logout?post_logout_redirect_uri=${encodeURIComponent(LOGOUT_URI)}&id_token_hint=not-a-jwt`,
       { redirect: 'manual', headers: cookieHeader(logoutSessionId) },
     );
-    expect(new URL(forged.headers.get('Location')!, ISSUER).pathname).toBe('/');
+    expect(forged.status).toBe(200);
+    expect(await forged.text()).toContain('Log out');
   });
 
   it('requires client authentication on the revocation endpoint', async () => {
@@ -797,5 +808,85 @@ describe('Consent screen (pocket-id interaction logic)', () => {
     const res = await SELF.fetch(`${ISSUER}/login?force=1&redirect=/admin`, { headers: cookieHeader(sessionId) });
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('Authenticate');
+  });
+});
+
+describe('Self-service account (non-admin)', () => {
+  let doStub: DoStub;
+  let bob: Awaited<ReturnType<AuthDO['createUser']>>;
+  let bobSession: string;
+
+  beforeAll(async () => {
+    doStub = env.AUTH.get(env.AUTH.idFromName('main')) as unknown as DoStub;
+    bob = await doStub.createUser({ username: 'bob-self', firstName: 'Bob', isAdmin: false });
+    bobSession = (await doStub.createSession(bob.id)).sessionId;
+  });
+  function authHeaders(sessionId: string, extra: Record<string, string> = {}): HeadersInit {
+    return { Cookie: `${SESSION_COOKIE}=${sessionId}`, ...extra };
+  }
+
+  it('routes non-admins to /settings after login', async () => {
+    const res = await SELF.fetch(`${ISSUER}/`, { redirect: 'manual', headers: authHeaders(bobSession) });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('Location')).toBe('/settings');
+  });
+
+  it('redirects non-admins away from /admin to /settings', async () => {
+    const res = await SELF.fetch(`${ISSUER}/admin`, { redirect: 'manual', headers: authHeaders(bobSession) });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('Location')).toBe('/settings');
+  });
+
+  it('serves the settings page to the signed-in user', async () => {
+    const res = await SELF.fetch(`${ISSUER}/settings`, { headers: authHeaders(bobSession) });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('Account');
+  });
+
+  it('rejects unauthenticated /api/me', async () => {
+    const res = await SELF.fetch(`${ISSUER}/api/me`);
+    expect(res.status).toBe(401);
+  });
+
+  it('returns the signed-in user via /api/me', async () => {
+    const res = await SELF.fetch(`${ISSUER}/api/me`, { headers: authHeaders(bobSession) });
+    expect(res.status).toBe(200);
+    expect((await json(res)).username).toBe('bob-self');
+  });
+
+  it('lets a user update their own profile', async () => {
+    const res = await SELF.fetch(`${ISSUER}/api/me`, {
+      method: 'PATCH',
+      headers: authHeaders(bobSession, { 'Content-Type': 'application/json', Origin: ISSUER }),
+      body: JSON.stringify({ display_name: 'Bobby', last_name: 'Self' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.display_name).toBe('Bobby');
+    expect(body.last_name).toBe('Self');
+  });
+
+  it('lists the user own passkeys', async () => {
+    const res = await SELF.fetch(`${ISSUER}/api/me/passkeys`, { headers: authHeaders(bobSession) });
+    expect(res.status).toBe(200);
+    expect(Array.isArray(await json(res))).toBe(true);
+  });
+
+  it('forbids a user from revoking another user passkey', async () => {
+    // A passkey owned by a different user, not bob.
+    const other = await doStub.createUser({ username: 'carol-self', isAdmin: false });
+    const pk = await doStub.createPasskey({
+      userId: other.id,
+      credentialId: `cred-self-${Date.now()}`,
+      publicKey: new Uint8Array([1, 2, 3, 4]),
+      counter: 0,
+      transports: [],
+      name: 'carol-test',
+    });
+    const res = await SELF.fetch(`${ISSUER}/api/me/passkeys/${encodeURIComponent(pk.id)}`, {
+      method: 'DELETE',
+      headers: authHeaders(bobSession, { Origin: ISSUER }),
+    });
+    expect(res.status).toBe(403);
   });
 });

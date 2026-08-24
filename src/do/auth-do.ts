@@ -17,7 +17,7 @@ import { fromArrayBuffer, randomId, randomToken, toArrayBuffer } from '../lib/ba
 import type { Bytes } from '../lib/base64url';
 import { sha256Hex, timingSafeEqualHex } from '../lib/hash';
 import { newSessionId, hashSessionId } from '../auth/session';
-import { initSchema, schemaVersion } from '../storage/schema';
+import { initSchema, schemaVersion, SCHEMA_VERSION } from '../storage/schema';
 import {
   generateJwtKeyPair,
   importPrivateJwk,
@@ -360,8 +360,8 @@ export class AuthDO extends DurableObject<Env> {
   }
 
   /** Lightweight rate limit for unauthenticated WebAuthn challenge creation. */
-  allowLoginChallengeStart(maxPerMinute = 60): boolean {
-    return this.allowRate('login_start', maxPerMinute);
+  allowLoginChallengeStart(ip: string | null, maxPerMinute = 60): boolean {
+    return this.allowRate(`login_start:${ip ?? 'global'}`, maxPerMinute);
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -465,7 +465,9 @@ export class AuthDO extends DurableObject<Env> {
       this.oneRow('SELECT 1 AS x');
       version = schemaVersion(this.sql);
       signingKey = this.getActiveSigningKeyRecord()?.kid ?? null;
-      ok = signingKey !== null && this.issuerConfigurationError() === null;
+      // A DO that has not applied all expected migrations is not ready,
+      // even if a signing key happens to exist (e.g. on a legacy DB).
+      ok = signingKey !== null && version === SCHEMA_VERSION && this.issuerConfigurationError() === null;
     } catch {
       ok = false;
     }
