@@ -71,7 +71,7 @@ export function renderAdminPage(options: { appName: string; user: AdminUserSumma
 
       <section id="tab-clients" class="tab-panel hidden">
         <h2 class="page-title">OIDC Clients</h2>
-        <p class="page-desc">Static clients for the Authorization Code + PKCE flow. The client secret is only shown once.</p>
+        <p class="page-desc">Static clients for the Authorization Code flow. Public clients require PKCE; confidential clients use a client secret (shown once).</p>
 
         <div class="card">
           <h2>Create client</h2>

@@ -178,8 +178,8 @@ function mapAuthCode(row: SqlRow): AuthCodeRecord {
     userId: asString(row['user_id']),
     redirectUri: asString(row['redirect_uri']),
     scope: asString(row['scope']),
-    codeChallenge: asString(row['code_challenge']),
-    codeChallengeMethod: asString(row['code_challenge_method']),
+    codeChallenge: asNullableString(row['code_challenge']),
+    codeChallengeMethod: asNullableString(row['code_challenge_method']),
     nonce: asNullableString(row['nonce']),
     authTime: asNumber(row['auth_time']),
     createdAt: asNumber(row['created_at']),
@@ -1035,8 +1035,8 @@ export class AuthDO extends DurableObject<Env> {
     userId: string;
     redirectUri: string;
     scope: string;
-    codeChallenge: string;
-    codeChallengeMethod: string;
+    codeChallenge: string | null;
+    codeChallengeMethod: string | null;
     nonce?: string | null;
     /** Unix seconds of the original authentication; carried into issued tokens. */
     authTime: number;

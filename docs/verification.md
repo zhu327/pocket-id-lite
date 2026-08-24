@@ -76,7 +76,8 @@ Notes:
 
 - Public clients: leave `client_secret` empty, enable PKCE in the client.
 - Confidential clients: use the generated secret with
-  `client_secret_basic` or `client_secret_post`.
+  `client_secret_basic` or `client_secret_post`. They may also omit PKCE for
+  relying parties that do not send `code_challenge` (e.g. Cloudflare Access).
 - Set the client's issuer to `https://<your-domain>` and enable
   "use discovery" where supported.
 - For logout redirects, register the client's post-logout return URL under

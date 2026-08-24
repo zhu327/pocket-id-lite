@@ -29,7 +29,7 @@ AuthDO("main")
   - WebAuthn verification via [`@simplewebauthn/server`](https://simplewebauthn.dev)
 - **OIDC core**
   - `/.well-known/openid-configuration` + `/.well-known/jwks.json`
-  - Authorization Code flow with **PKCE S256 only**
+  - Authorization Code flow (**PKCE S256 required for public clients**; confidential clients may use a client secret without PKCE)
   - `prompt=login` / `prompt=none` / `prompt=consent` / `max_age` semantics
   - Pocket ID-style consent screen, shown once per user×client pair
     (deny → `access_denied`, `prompt=consent` forces it, `prompt=none`
@@ -105,7 +105,7 @@ unusable value (see [docs/operations.md](docs/operations.md) §6).
 | --- | --- | --- |
 | `/.well-known/openid-configuration` | GET | discovery |
 | `/.well-known/jwks.json` | GET | RS256 public keys |
-| `/oauth/authorize` (alias `/authorize`) | GET/POST | auth code + PKCE; supports `prompt=login\|none\|consent`, `max_age`. GET renders the consent screen (first authorization per user×client, or `prompt=consent`); POST submits the consent decision (`approve` / `deny`) |
+| `/oauth/authorize` (alias `/authorize`) | GET/POST | auth code (+ PKCE for public clients, optional for confidential); supports `prompt=login\|none\|consent`, `max_age`. GET renders the consent screen (first authorization per user×client, or `prompt=consent`); POST submits the consent decision (`approve` / `deny`) |
 | `/oauth/token` (alias `/token`) | POST | code / refresh exchange |
 | `/oauth/userinfo` (alias `/userinfo`) | GET/POST | user claims |
 | `/oauth/revoke` (alias `/revoke`) | POST | refresh token revocation (client auth required, client-bound) |
@@ -151,8 +151,9 @@ use_pkce = true
   only stored as SHA-256 hashes.
 - Authorization codes and WebAuthn challenges are consumed atomically
   (`UPDATE ... WHERE consumed_at IS NULL`) inside the single-threaded DO, so
-  replay is impossible. Codes are only consumed **after** redirect_uri and
-  PKCE validation, so a wrong verifier never burns a valid grant.
+  replay is impossible. Codes are only consumed **after** redirect_uri (and
+  PKCE, when the code was issued with a challenge) validation, so a wrong
+  verifier never burns a valid grant.
 - Refresh tokens rotate on every use; presenting an already-rotated token
   revokes the whole rotation family (fosite-compatible). Replay detection is
   persistent: revoked tombstones are kept until the family expires, so the
@@ -178,7 +179,9 @@ use_pkce = true
   loopback http; no fragment/userinfo).
 - Login challenge creation, bootstrap attempts and token-endpoint failures
   have in-DO rate limits; challenges themselves are single-use and expire.
-- Only `S256` PKCE is accepted; `plain` is rejected.
+- `S256` PKCE is required for public clients; confidential clients may omit
+  PKCE for compatibility with RPs such as Cloudflare Access. If PKCE is used,
+  only `S256` is accepted; `plain` is rejected.
 - Session cookie is `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS and uses the
   `__Host-` prefix there. State-changing endpoints check `Origin` and
   `Sec-Fetch-Site`.

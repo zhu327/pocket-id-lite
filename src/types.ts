@@ -70,8 +70,8 @@ export interface AuthCodeRecord {
   userId: string;
   redirectUri: string;
   scope: string;
-  codeChallenge: string;
-  codeChallengeMethod: string;
+  codeChallenge: string | null;
+  codeChallengeMethod: string | null;
   nonce: string | null;
   /** Unix seconds of the actual passkey authentication, carried into issued tokens. */
   authTime: number;

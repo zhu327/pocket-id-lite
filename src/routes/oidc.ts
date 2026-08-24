@@ -234,8 +234,8 @@ export function mountOidcRoutes(app: AuthApp): void {
         redirectUri: string;
         state: string | undefined;
         scope: string;
-        codeChallenge: string;
-        codeChallengeMethod: string;
+        codeChallenge: string | null;
+        codeChallengeMethod: string | null;
         nonce: string | null;
         wantsLogin: boolean;
         wantsNone: boolean;
@@ -268,9 +268,19 @@ export function mountOidcRoutes(app: AuthApp): void {
         };
       }
       const scope = validateScope(params['scope'], client);
+      // PKCE S256 is mandatory for public clients. Confidential clients may
+      // omit PKCE when the relying party does not support it (e.g. Cloudflare
+      // Access); they are already authenticated with client_secret at the
+      // token endpoint. If a client sends PKCE we still enforce S256.
       const codeChallenge = params['code_challenge'];
       const codeChallengeMethod = params['code_challenge_method'] ?? 'S256';
-      if (!isValidCodeChallenge(codeChallenge, codeChallengeMethod)) {
+      if (codeChallenge !== undefined && !isValidCodeChallenge(codeChallenge, codeChallengeMethod)) {
+        return {
+          ok: false,
+          response: oidcError(c, redirectUri, state, 'invalid_request', 'PKCE S256 code_challenge is required'),
+        };
+      }
+      if (codeChallenge === undefined && client.publicClient) {
         return {
           ok: false,
           response: oidcError(c, redirectUri, state, 'invalid_request', 'PKCE S256 code_challenge is required'),
@@ -314,8 +324,8 @@ export function mountOidcRoutes(app: AuthApp): void {
         redirectUri,
         state: typeof state === 'string' ? state : undefined,
         scope,
-        codeChallenge,
-        codeChallengeMethod,
+        codeChallenge: codeChallenge ?? null,
+        codeChallengeMethod: codeChallenge ? codeChallengeMethod : null,
         nonce: typeof params['nonce'] === 'string' ? params['nonce'] : null,
         wantsLogin,
         wantsNone,
@@ -527,10 +537,12 @@ export function mountOidcRoutes(app: AuthApp): void {
       if (record.redirectUri !== redirectUri) {
         return fail('invalid_grant', 'redirect_uri mismatch');
       }
-      try {
-        await assertValidPkce(codeVerifier, record.codeChallenge, record.codeChallengeMethod);
-      } catch {
-        return fail('invalid_grant', 'PKCE verification failed');
+      if (record.codeChallenge && record.codeChallengeMethod) {
+        try {
+          await assertValidPkce(codeVerifier, record.codeChallenge, record.codeChallengeMethod);
+        } catch {
+          return fail('invalid_grant', 'PKCE verification failed');
+        }
       }
       const user = authDO.getUserById(record.userId);
       if (!user || user.disabled) {

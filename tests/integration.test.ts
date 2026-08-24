@@ -55,6 +55,20 @@ async function authorize(clientId: string, sessionId: string, scope = 'openid pr
   return new URL(res.headers.get('Location')!).searchParams.get('code');
 }
 
+async function authorizeWithoutPkce(clientId: string, sessionId: string, scope = 'openid profile email'): Promise<string | null> {
+  const url = new URL(`${ISSUER}/oauth/authorize`);
+  url.searchParams.set('client_id', clientId);
+  url.searchParams.set('redirect_uri', REDIRECT_URI);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', scope);
+  url.searchParams.set('state', 'state-xyz');
+  url.searchParams.set('nonce', 'nonce-xyz');
+
+  const res = await SELF.fetch(url.toString(), { redirect: 'manual', headers: cookieHeader(sessionId) });
+  if (res.status !== 302) return null;
+  return new URL(res.headers.get('Location')!).searchParams.get('code');
+}
+
 async function refresh(refreshToken: string, clientId: string, secret?: string): Promise<Response> {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
@@ -319,6 +333,42 @@ describe('Pocket ID Lite OIDC flow', () => {
     });
     expect(tokenRes.status).toBe(400);
     expect((await json(tokenRes)).error).toBe('invalid_grant');
+  });
+
+  it('allows confidential clients to skip PKCE (Cloudflare Access compatibility)', async () => {
+    const code = await authorizeWithoutPkce(confidentialClient.client.clientId, sessionId);
+    expect(code).toBeTruthy();
+
+    const tokenRes = await SELF.fetch(`${ISSUER}/oauth/token`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${btoa(`${confidentialClient.client.clientId}:${confidentialClient.plainSecret}`)}`,
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: code!,
+        redirect_uri: REDIRECT_URI,
+        client_id: confidentialClient.client.clientId,
+      }).toString(),
+    });
+    expect(tokenRes.status).toBe(200);
+    expect((await json(tokenRes)).access_token).toBeTruthy();
+  });
+
+  it('still requires PKCE for public clients', async () => {
+    const url = new URL(`${ISSUER}/oauth/authorize`);
+    url.searchParams.set('client_id', publicClient.client.clientId);
+    url.searchParams.set('redirect_uri', REDIRECT_URI);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid');
+    url.searchParams.set('state', 'state-pkce-required');
+
+    const res = await SELF.fetch(url.toString(), { redirect: 'manual', headers: cookieHeader(sessionId) });
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get('Location')!);
+    expect(location.searchParams.get('error')).toBe('invalid_request');
+    expect(location.searchParams.get('error_description')).toBe('PKCE S256 code_challenge is required');
   });
 
   it('rejects confidential clients with a wrong secret', async () => {
