@@ -18,6 +18,16 @@ function adminSummary(user: UserRecord): AdminUserSummary {
 }
 
 export function mountAdminRoutes(app: AuthApp): void {
+  // Admin API responses are private, session-scoped data — some of them carry
+  // a one-time plaintext client secret — so they must never be cached by the
+  // browser or an intermediary. Applied centrally so every current and future
+  // `/admin/api/*` endpoint inherits it.
+  app.use('/admin/api/*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store', { append: false });
+    c.header('Pragma', 'no-cache', { append: false });
+  });
+
   // ── Admin UI ──────────────────────────────────────────────────────────
   app.get('/admin', async (c) => {
     const user = await currentUser(c);
@@ -61,7 +71,7 @@ export function mountAdminRoutes(app: AuthApp): void {
       ...publicUser(user),
       passkey_count: user.passkeyCount,
     }));
-    return c.json(users, 200, { 'Cache-Control': 'no-store' });
+    return c.json(users);
   });
 
   app.post('/admin/api/users', async (c) => {
@@ -187,8 +197,6 @@ export function mountAdminRoutes(app: AuthApp): void {
         public_client: client.publicClient,
         created_at: client.createdAt,
       })),
-      200,
-      { 'Cache-Control': 'no-store' },
     );
   });
 
@@ -278,8 +286,6 @@ export function mountAdminRoutes(app: AuthApp): void {
         session_ttl: authDO.ttlSeconds('SESSION_TTL_SECONDS', 2592000),
         bootstrap_configured: authDO.bootstrapSecretConfigured(),
       },
-      200,
-      { 'Cache-Control': 'no-store' },
     );
   });
 
@@ -296,6 +302,6 @@ export function mountAdminRoutes(app: AuthApp): void {
         authDO.ttlSeconds('ID_TOKEN_TTL_SECONDS', 3600),
       ) + 86_400;
     const rotated = await authDO.rotateSigningKey(retention);
-    return c.json(rotated, 201, { 'Cache-Control': 'no-store' });
+    return c.json(rotated, 201);
   });
 }

@@ -447,6 +447,47 @@ describe('Hardening: client URI and scope validation', () => {
   });
 });
 
+describe('Hardening: admin API responses are never cached', () => {
+  it('marks plaintext client secrets and admin data as no-store', async () => {
+    const stub = env.AUTH.get(env.AUTH.idFromName('main')) as unknown as DoStub;
+    const admin = await stub.createUser({ username: 'cache-guard', isAdmin: true });
+    const sessionId = (await stub.createSession(admin.id)).sessionId;
+    const jsonHeaders = { 'Content-Type': 'application/json', ...cookieHeader(sessionId) };
+
+    // Creating a confidential client returns a one-time plaintext secret.
+    const created = await SELF.fetch(`${ISSUER}/admin/api/clients`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        name: 'Cache Test',
+        redirect_uris: [REDIRECT_URI],
+        public_client: false,
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('Cache-Control')).toBe('no-store');
+    expect(created.headers.get('Pragma')).toBe('no-cache');
+    const createdBody = await json(created);
+    expect(typeof createdBody.client_secret).toBe('string');
+
+    // Rotating the secret also returns a plaintext secret.
+    const rotated = await SELF.fetch(
+      `${ISSUER}/admin/api/clients/${encodeURIComponent(createdBody.client_id)}/rotate-secret`,
+      { method: 'POST', headers: jsonHeaders },
+    );
+    expect(rotated.status).toBe(200);
+    expect(rotated.headers.get('Cache-Control')).toBe('no-store');
+    expect(typeof (await json(rotated)).client_secret).toBe('string');
+
+    // Read-only admin endpoints inherit the same policy.
+    for (const path of ['/admin/api/me', '/admin/api/users', '/admin/api/clients', '/admin/api/settings']) {
+      const res = await SELF.fetch(`${ISSUER}${path}`, { headers: cookieHeader(sessionId) });
+      expect(res.status).toBe(200);
+      expect({ path, cache: res.headers.get('Cache-Control') }).toEqual({ path, cache: 'no-store' });
+    }
+  });
+});
+
 describe('Hardening: email_verified is never claimed true', () => {
   it('ID tokens and userinfo report email_verified=false', async () => {
     const stub = env.AUTH.get(env.AUTH.idFromName('main')) as unknown as DoStub;
